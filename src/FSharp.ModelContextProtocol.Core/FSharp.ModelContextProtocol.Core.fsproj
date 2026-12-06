@@ -29,6 +29,7 @@
 
   <ItemGroup>
     <Compile Include="AssemblyInfo.fs" />
+    <Compile Include="McpJsonOptions.fs" />
   </ItemGroup>
 
   <ItemGroup>
