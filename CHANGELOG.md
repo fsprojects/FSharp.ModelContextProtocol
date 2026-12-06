@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 * `FSharp.ModelContextProtocol.Core`: model binding, validation, JSON schema and result helpers for F# tools of the official MCP C# SDK.
+* `McpJsonOptions` in `FSharp.ModelContextProtocol.Core`: the default serializer options of the library (`defaults`, `defaultFSharpOptions`) and the functions that derive other options from them (`create`, `mapFSharpOptions`, `withUnionTagAliases`).
 * `FSharp.ModelContextProtocol`: registration of F# tools through dependency injection.
 * `FSharp.ModelContextProtocol.Validus`: Validus validators in the validator registry.
 
