@@ -13,8 +13,7 @@ jobs:
     # Sets permissions of the GITHUB_TOKEN to allow release creating
     permissions:
       packages: write
-    environment:
-      name: nuget
+    # No environment: nuget belongs to publish-release.yml and may be restricted to the release tags
     runs-on: ubuntu-latest
 
     steps:
@@ -55,7 +54,6 @@ jobs:
 
       - name: Publish to GitHub
         env:
-          NUGET_TOKEN: ${{ secrets.NUGET_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           FAKE_DETAILED_ERRORS: true
           ENABLE_COVERAGE: false
