@@ -52,7 +52,7 @@
     <PackageVersion Include="Hedgehog.MSTest" Version="1.0.0" />
     <!-- The last version under the MIT license; 9.0.0 and later are under the OSMF EULA. Do not raise it without a decision of the owner. -->
     <PackageVersion Include="JsonSchema.Net" Version="8.0.5" />
-    <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="10.0.402" />
+    <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="10.0.404" />
     <PackageVersion Include="MSTest" Version="4.5.3" />
     <PackageVersion Include="MSTest.TestFramework" Version="4.5.3" />
     <PackageVersion Include="NuGet.Common" Version="7.6.0" />
