@@ -1,0 +1,13 @@
+{
+  "solution": {
+    "path": "FSharp.ModelContextProtocol.slnx",
+    "projects": [
+      "src\\FSharp.ModelContextProtocol.Core\\FSharp.ModelContextProtocol.Core.fsproj",
+      "src\\FSharp.ModelContextProtocol\\FSharp.ModelContextProtocol.fsproj",
+      "src\\FSharp.ModelContextProtocol.Validus\\FSharp.ModelContextProtocol.Validus.fsproj",
+      "tests\\FSharp.ModelContextProtocol.Tests.Infrastructure\\FSharp.ModelContextProtocol.Tests.Infrastructure.fsproj",
+      "tests\\FSharp.ModelContextProtocol.Tests\\FSharp.ModelContextProtocol.Tests.fsproj",
+      "tests\\FSharp.ModelContextProtocol.Validus.Tests\\FSharp.ModelContextProtocol.Validus.Tests.fsproj"
+    ]
+  }
+}

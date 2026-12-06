@@ -1,0 +1,23 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path=".editorconfig" />
+    <File Path=".mcp.json" />
+    <File Path="CHANGELOG.md" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Build.targets" />
+    <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+    <File Path="README.md" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src\FSharp.ModelContextProtocol.Core\FSharp.ModelContextProtocol.Core.fsproj" />
+    <Project Path="src\FSharp.ModelContextProtocol\FSharp.ModelContextProtocol.fsproj" />
+    <Project Path="src\FSharp.ModelContextProtocol.Validus\FSharp.ModelContextProtocol.Validus.fsproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests\FSharp.ModelContextProtocol.Tests.Infrastructure\FSharp.ModelContextProtocol.Tests.Infrastructure.fsproj" />
+    <Project Path="tests\FSharp.ModelContextProtocol.Tests\FSharp.ModelContextProtocol.Tests.fsproj" />
+    <Project Path="tests\FSharp.ModelContextProtocol.Validus.Tests\FSharp.ModelContextProtocol.Validus.Tests.fsproj" />
+  </Folder>
+  <Project Path="build\build.fsproj" />
+</Solution>

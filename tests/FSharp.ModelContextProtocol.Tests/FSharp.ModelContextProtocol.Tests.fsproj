@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>$(AssemblyBaseName).Tests</AssemblyName>
+
+    <OutputType>Exe</OutputType>
+    <EnableMSTestRunner>true</EnableMSTestRunner>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Foq.Dynamic" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="testconfig.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <!-- The baselines are read from the source folder and are never copied to the output -->
+    <None Include="Baselines\**\*.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="TestCategoriesTests.fs" />
+    <Compile Include="AssertExtensionsTests.fs" />
+    <Compile Include="Infrastructure\HarnessTests.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Foq" />
+    <PackageReference Include="Hedgehog" />
+    <PackageReference Include="Hedgehog.MSTest" />
+    <PackageReference Include="IcedTasks" />
+    <PackageReference Include="MSTest" />
+    <PackageReference Include="Unquote" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\FSharp.ModelContextProtocol.Core\FSharp.ModelContextProtocol.Core.fsproj" />
+    <ProjectReference Include="..\..\src\FSharp.ModelContextProtocol\FSharp.ModelContextProtocol.fsproj" />
+  </ItemGroup>
+
+</Project>

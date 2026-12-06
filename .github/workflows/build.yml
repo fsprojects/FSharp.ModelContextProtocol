@@ -1,0 +1,64 @@
+name: Build main
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: [Debug, Release]
+        os: [ubuntu-latest, windows-latest, macOS-latest]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v6
+      - name: Setup necessary dotnet SDKs
+        uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+          dotnet-version: |
+            10.x
+
+      - name: Build via Bash
+        if: runner.os != 'Windows'
+        run: |
+          chmod +x ./build.sh
+          ./build.sh
+        env:
+          CI: true
+          CONFIGURATION: ${{ matrix.configuration }}
+          ENABLE_COVERAGE: ${{ runner.os == 'Linux' }}
+      - name: Build via Windows
+        if: runner.os == 'Windows'
+        run: ./build.cmd
+        env:
+          CI: true
+          CONFIGURATION: ${{ matrix.configuration }}
+          ENABLE_COVERAGE: ${{ runner.os == 'Linux' }}
+      - name: Upload the test results
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-${{ matrix.configuration }}
+          path: TestResults/
+          if-no-files-found: ignore
+  # Builds the project in a dev container
+  build-devcontainer:
+    runs-on: ubuntu-latest
+    steps:
+
+      - uses: actions/checkout@v6
+
+      - name: Build and run dev container task
+        uses: devcontainers/ci@v0.3
+        with:
+          runCmd: |
+            chmod +x ./build.sh
+            ./build.sh
