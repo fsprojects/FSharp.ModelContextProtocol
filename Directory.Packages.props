@@ -1,0 +1,63 @@
+<Project>
+  <!--
+    Floors of the published packages: the version is written into the nuspec, so it is the lowest version that works, not the latest.
+    latest-dependencies.yml overrides these properties through environment variables of the same name.
+  -->
+  <PropertyGroup Label="Dependency floors">
+    <FSharpCoreVersion Condition="'$(FSharpCoreVersion)' == ''">10.1.301</FSharpCoreVersion>
+    <FSharpSystemTextJsonVersion Condition="'$(FSharpSystemTextJsonVersion)' == ''">1.4.36</FSharpSystemTextJsonVersion>
+    <IcedTasksVersion Condition="'$(IcedTasksVersion)' == ''">0.11.9</IcedTasksVersion>
+    <!-- The floors of ModelContextProtocol 2.4.0 -->
+    <MicrosoftExtensionsAIVersion Condition="'$(MicrosoftExtensionsAIVersion)' == ''">10.11.0</MicrosoftExtensionsAIVersion>
+    <MicrosoftExtensionsVersion Condition="'$(MicrosoftExtensionsVersion)' == ''">10.0.14</MicrosoftExtensionsVersion>
+    <ModelContextProtocolVersion Condition="'$(ModelContextProtocolVersion)' == ''">2.4.0</ModelContextProtocolVersion>
+    <ValidusVersion Condition="'$(ValidusVersion)' == ''">4.1.4</ValidusVersion>
+  </PropertyGroup>
+  <ItemGroup Label="Microsoft">
+    <PackageVersion Include="MSBuild.StructuredLogger" Version="2.3.269" />
+    <PackageVersion Include="Microsoft.Build.Framework" Version="18.11.0" />
+    <PackageVersion Include="Microsoft.Extensions.AI.Abstractions" Version="$(MicrosoftExtensionsAIVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="$(MicrosoftExtensionsVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="$(MicrosoftExtensionsVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="$(MicrosoftExtensionsVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="$(MicrosoftExtensionsVersion)" />
+    <PackageVersion Include="Microsoft.Extensions.Options" Version="$(MicrosoftExtensionsVersion)" />
+    <PackageVersion Include="System.Drawing.Common" Version="10.0.13" />
+    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
+  </ItemGroup>
+  <ItemGroup Label="Model Context Protocol">
+    <PackageVersion Include="ModelContextProtocol" Version="$(ModelContextProtocolVersion)" />
+    <PackageVersion Include="ModelContextProtocol.Core" Version="$(ModelContextProtocolVersion)" />
+  </ItemGroup>
+  <ItemGroup Label="FSharp">
+    <PackageVersion Include="FSharp.Control.Reactive" Version="6.1.2" />
+    <PackageVersion Include="FSharp.Core" Version="$(FSharpCoreVersion)" />
+    <PackageVersion Include="FSharp.SystemTextJson" Version="$(FSharpSystemTextJsonVersion)" />
+    <PackageVersion Include="IcedTasks" Version="$(IcedTasksVersion)" />
+    <PackageVersion Include="Validus" Version="$(ValidusVersion)" />
+  </ItemGroup>
+  <ItemGroup Label="Build and Test">
+    <PackageVersion Include="Fake.Api.GitHub" Version="6.2.0" />
+    <PackageVersion Include="Fake.BuildServer.GitHubActions" Version="6.2.0" />
+    <PackageVersion Include="Fake.Core.Environment" Version="6.2.0" />
+    <PackageVersion Include="Fake.Core.Process" Version="6.2.0" />
+    <PackageVersion Include="Fake.Core.ReleaseNotes" Version="6.2.0" />
+    <PackageVersion Include="Fake.Core.Target" Version="6.2.0" />
+    <PackageVersion Include="Fake.DotNet.Cli" Version="6.2.0" />
+    <PackageVersion Include="Fake.DotNet.Paket" Version="6.2.0" />
+    <PackageVersion Include="Fake.IO.FileSystem" Version="6.2.0" />
+    <PackageVersion Include="Fake.Tools.Git" Version="6.2.0" />
+    <PackageVersion Include="Foq" Version="1.8.0" />
+    <PackageVersion Include="Hedgehog" Version="2.0.4" />
+    <PackageVersion Include="Hedgehog.MSTest" Version="1.0.0" />
+    <!-- The last version under the MIT license; 9.0.0 and later are under the OSMF EULA. Do not raise it without a decision of the owner. -->
+    <PackageVersion Include="JsonSchema.Net" Version="8.0.5" />
+    <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="10.0.404" />
+    <PackageVersion Include="MSTest" Version="4.5.3" />
+    <PackageVersion Include="MSTest.TestFramework" Version="4.5.3" />
+    <PackageVersion Include="NuGet.Common" Version="8.0.0" />
+    <PackageVersion Include="NuGet.Protocol" Version="8.0.0" />
+    <PackageVersion Include="Octokit" Version="14.0.0" />
+    <PackageVersion Include="Unquote" Version="7.0.1" />
+  </ItemGroup>
+</Project>

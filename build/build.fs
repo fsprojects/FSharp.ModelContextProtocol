@@ -1,0 +1,753 @@
+open System
+open System.Xml.Linq
+open Fake.Core
+open Fake.DotNet
+open Fake.Tools
+open Fake.IO
+open Fake.IO.FileSystemOperators
+open Fake.IO.Globbing.Operators
+open Fake.Core.TargetOperators
+open Fake.Api
+open Fake.BuildServer
+
+let environVarAsBoolOrDefault varName defaultValue =
+    let truthyConsts = [ "1"; "Y"; "YES"; "T"; "TRUE" ]
+    Environment.environVar varName
+    |> ValueOption.ofObj
+    |> ValueOption.map (fun envvar ->
+        truthyConsts
+        |> List.exists (fun ``const`` -> String.Equals (``const``, envvar, StringComparison.InvariantCultureIgnoreCase))
+    )
+    |> ValueOption.defaultValue defaultValue
+
+//-----------------------------------------------------------------------------
+// Metadata and Configuration
+//-----------------------------------------------------------------------------
+
+let rootDirectory = __SOURCE_DIRECTORY__ </> ".."
+
+let productName = "FSharp.ModelContextProtocol"
+
+/// The assembly information of the release. `src/Directory.Build.props` imports it, so that the SDK generates the attributes.
+let assemblyInfoPropsPath = rootDirectory </> "src" </> "AssemblyInfo.Build.props"
+
+let sln = rootDirectory </> "FSharp.ModelContextProtocol.slnf"
+
+let srcCodeGlob =
+    !!(rootDirectory </> "src/**/*.fs")
+    ++ (rootDirectory </> "src/**/*.fsx")
+    -- (rootDirectory </> "src/**/obj/**/*.fs")
+
+let testsCodeGlob =
+    !!(rootDirectory </> "tests/**/*.fs")
+    ++ (rootDirectory </> "tests/**/*.fsx")
+    -- (rootDirectory </> "tests/**/obj/**/*.fs")
+
+let srcGlob = rootDirectory </> "src/**/*.??proj"
+
+/// Every project under tests/, the infrastructure library included
+let testsDirectoryGlob = rootDirectory </> "tests/**/*.??proj"
+
+/// The test applications only: the infrastructure library is not one of them
+let testsGlob = rootDirectory </> "tests/**/*.Tests.??proj"
+
+let srcAndTest = !!srcGlob ++ testsDirectoryGlob
+
+let distDir = rootDirectory </> "dist"
+
+let distGlob = distDir </> "*.nupkg"
+
+let testResultsDir = rootDirectory </> "TestResults"
+
+let coverageReportDir = rootDirectory </> "docs" </> "coverage"
+
+let docsDir = rootDirectory </> "docs"
+
+let docsSrcDir = rootDirectory </> "docsSrc"
+
+let temp = rootDirectory </> "temp"
+
+let watchDocsDir = temp </> "watch-docs"
+
+let gitOwner = "fsprojects"
+let gitRepoName = "FSharp.ModelContextProtocol"
+
+let gitHubRepoUrl = $"https://github.com/%s{gitOwner}/%s{gitRepoName}"
+
+let documentationRootUrl = $"https://%s{gitOwner}.github.io/%s{gitRepoName}"
+
+let releaseBranch = "main"
+let readme = "README.md"
+let changelogFile = "CHANGELOG.md"
+
+let READMElink = Uri $"%s{gitHubRepoUrl}/blob/%s{releaseBranch}/%s{readme}"
+let CHANGELOGlink = Uri $"%s{gitHubRepoUrl}/blob/%s{releaseBranch}/%s{changelogFile}"
+
+let changelogPath = rootDirectory </> changelogFile
+
+let changelog = Fake.Core.Changelog.load changelogPath
+
+let mutable latestEntry =
+    if Seq.isEmpty changelog.Entries then
+        Changelog.ChangelogEntry.New ("0.0.1", "0.0.1-alpha.1", Some DateTime.Today, None, [], false)
+    else
+        changelog.LatestEntry
+
+let mutable changelogBackupFilename = ""
+
+let publishUrl = "https://www.nuget.org"
+
+let enableCodeCoverage = environVarAsBoolOrDefault "ENABLE_COVERAGE" false
+
+let githubToken = Environment.environVarOrNone "GITHUB_TOKEN"
+
+let nugetToken = Environment.environVarOrNone "NUGET_TOKEN"
+
+//-----------------------------------------------------------------------------
+// Helpers
+//-----------------------------------------------------------------------------
+
+
+let isRelease (targets : Target list) =
+    targets
+    |> Seq.map (fun t -> t.Name)
+    |> Seq.exists ((=) "PublishToNuGet")
+
+let invokeAsync f = async { f () }
+
+let configuration (targets : Target list) =
+    let defaultVal = if isRelease targets then "Release" else "Debug"
+
+    match Environment.environVarOrDefault "CONFIGURATION" defaultVal with
+    | "Debug" -> DotNet.BuildConfiguration.Debug
+    | "Release" -> DotNet.BuildConfiguration.Release
+    | config -> DotNet.BuildConfiguration.Custom config
+
+let failOnBadExitAndPrint (p : ProcessResult) =
+    if p.ExitCode <> 0 then
+        p.Errors |> Seq.iter Trace.traceError
+
+        failwithf "failed with exitcode %d" p.ExitCode
+
+let isPublishToGitHub ctx = ctx.Context.FinalTarget = "PublishToGitHub"
+
+let isCI = lazy environVarAsBoolOrDefault "CI" false
+
+// CI Servers can have bizarre failures that have nothing to do with your code
+let rec retryIfInCI times fn =
+    match isCI.Value with
+    | true ->
+        if times > 1 then
+            try
+                fn ()
+            with _ ->
+                retryIfInCI (times - 1) fn
+        else
+            fn ()
+    | _ -> fn ()
+
+let failOnWrongBranch () =
+    if Git.Information.getBranchName "" <> releaseBranch then
+        failwithf "Not on %s.  If you want to release please switch to this branch." releaseBranch
+
+
+module dotnet =
+    let watch cmdParam program args = DotNet.exec cmdParam $"watch %s{program}" args
+
+    let run cmdParam args = DotNet.exec cmdParam "run" args
+
+    let tool optionConfig (command : string) args =
+        DotNet.exec optionConfig command args
+        |> failOnBadExitAndPrint
+
+    let reportgenerator optionConfig args = tool optionConfig "reportgenerator" args
+
+    let fcswatch optionConfig args = tool optionConfig "fcswatch" args
+
+    let fantomas args = DotNet.exec id "fantomas" args
+
+let quoted s = $"\"%s{s}\""
+
+module DocsTool =
+    let fsDocsDotnetOptions (o : DotNet.Options) = { o with WorkingDirectory = rootDirectory }
+
+    let fsDocsBuildParams configuration (p : Fsdocs.BuildCommandParams) = {
+        p with
+            Clean = Some true
+            Input = Some (quoted docsSrcDir)
+            Output = Some (quoted docsDir)
+            Eval = Some true
+            Projects = Some (Seq.map quoted (!!srcGlob))
+            Properties = Some ($"Configuration=%s{configuration}")
+            Parameters =
+                Some [
+                    // https://fsprojects.github.io/FSharp.Formatting/content.html#Templates-and-Substitutions
+                    "root", quoted $"{documentationRootUrl}/"
+                    "fsdocs-collection-name", quoted productName
+                    "fsdocs-repository-branch", quoted releaseBranch
+                    "fsdocs-package-version", quoted latestEntry.NuGetVersion
+                    "fsdocs-readme-link", quoted (READMElink.ToString ())
+                    "fsdocs-release-notes-link", quoted (CHANGELOGlink.ToString ())
+                    "fsdocs-logo-src",
+                    quoted
+                        $"https://raw.githubusercontent.com/%s{gitOwner}/%s{gitRepoName}/refs/heads/%s{releaseBranch}/docsSrc/content/logo.png"
+                ]
+            Strict = Some true
+    }
+
+    let cleanDocsCache () = Fsdocs.cleanCache rootDirectory
+
+    let build (configuration) = Fsdocs.build fsDocsDotnetOptions (fsDocsBuildParams configuration)
+
+
+    let watch (configuration) =
+        let buildParams bp =
+            let bp =
+                Option.defaultValue Fsdocs.BuildCommandParams.Default bp
+                |> fsDocsBuildParams configuration
+
+            { bp with Output = Some watchDocsDir; Strict = None }
+
+        Fsdocs.watch fsDocsDotnetOptions (fun p -> { p with BuildCommandParams = Some (buildParams p.BuildCommandParams) })
+
+let allReleaseChecks () = failOnWrongBranch ()
+//Changelog.failOnEmptyChangelog latestEntry
+
+
+let failOnLocalBuild () =
+    if not isCI.Value then
+        failwith "Not on CI. If you want to publish, please use CI."
+
+let failOnCIBuild () =
+    if isCI.Value then
+        failwith "On CI. If you want to run this target, please use a local build."
+
+let allPublishChecks () = failOnLocalBuild ()
+//Changelog.failOnEmptyChangelog latestEntry
+
+//-----------------------------------------------------------------------------
+// Target Implementations
+//-----------------------------------------------------------------------------
+
+/// So we don't require always being on the latest MSBuild.StructuredLogger
+let disableBinLog (p : MSBuild.CliArguments) = { p with DisableInternalBinLog = true }
+
+let clean _ =
+    [ "bin"; "temp"; distDir; coverageReportDir; testResultsDir ]
+    |> Shell.cleanDirs
+
+    !!srcGlob ++ testsDirectoryGlob
+    |> Seq.collect (fun p ->
+        [ "bin"; "obj" ]
+        |> Seq.map (fun sp -> IO.Path.GetDirectoryName p </> sp)
+    )
+    |> Shell.cleanDirs
+
+let dotnetRestore _ =
+    [ sln ]
+    |> Seq.map (fun dir ->
+        fun () ->
+            let args = [] |> String.concat " "
+
+            DotNet.restore
+                (fun c -> {
+                    c with
+                        MSBuildParams = disableBinLog c.MSBuildParams
+                        Common = c.Common |> DotNet.Options.withCustomParams (Some (args))
+                })
+                dir
+    )
+    |> Seq.iter (retryIfInCI 10)
+
+let updateChangelog ctx =
+    latestEntry <-
+        if not <| isPublishToGitHub ctx then
+            Changelog.updateChangelog changelogPath changelog gitHubRepoUrl ctx
+        elif Seq.isEmpty changelog.Entries then
+            latestEntry
+        else
+            let latest = changelog.LatestEntry
+            // The latest entry of a prerelease is the version that is being built, so its CI package keeps that version:
+            // 2.0.0-ci for 2.0.0-alpha.1. After a release the CI package is the next patch: 1.5.1-ci for 1.5.0
+            let patch =
+                if latest.SemVer.PreRelease.IsSome then
+                    latest.SemVer.Patch
+                else
+                    latest.SemVer.Patch + 1u
+
+            let semVer = {
+                latest.SemVer with
+                    Original = None
+                    Patch = patch
+                    PreRelease = PreRelease.TryParse "ci"
+            }
+            {
+                latest with
+                    SemVer = semVer
+                    NuGetVersion = semVer.AsString
+                    // The version of the assembly has no prerelease label, as in an entry that FAKE parses: a label in
+                    // AssemblyVersion makes the F# compiler warn (FS2003) and write the version 0.0.0.0
+                    AssemblyVersion = $"%d{semVer.Major}.%d{semVer.Minor}.%d{semVer.Patch}"
+            }
+
+let revertChangelog _ =
+    if String.isNotNullOrEmpty Changelog.changelogBackupFilename then
+        Changelog.changelogBackupFilename
+        |> Shell.copyFile changelogPath
+
+let deleteChangelogBackupFile _ =
+    if String.isNotNullOrEmpty Changelog.changelogBackupFilename then
+        Shell.rm Changelog.changelogBackupFilename
+
+let getPackageVersionProperty publishToGitHub =
+    if publishToGitHub then
+        let runId = Environment.environVar "GITHUB_RUN_ID"
+        $"/p:PackageVersion=%s{latestEntry.NuGetVersion}-%s{runId}"
+    else
+        $"/p:PackageVersion=%s{latestEntry.NuGetVersion}"
+
+let dotnetBuild ctx =
+
+    let publishToGitHub = isPublishToGitHub ctx
+
+    let args = [ getPackageVersionProperty publishToGitHub; "--no-restore" ]
+
+    DotNet.build
+        (fun c -> {
+            c with
+                Configuration = configuration (ctx.Context.AllExecutingTargets)
+                Common = c.Common |> DotNet.Options.withAdditionalArgs args
+                MSBuildParams = {
+                    (disableBinLog c.MSBuildParams) with
+                        Properties = [
+                            if publishToGitHub then
+                                ("DebugType", "embedded")
+                                ("EmbedAllSources", "true")
+                        ]
+                }
+        })
+        sln
+
+let dotnetTest ctx =
+    // Create test results directory if it doesn't exist
+    Directory.create testResultsDir
+
+    let dotnetConfiguration = configuration (ctx.Context.AllExecutingTargets)
+
+    let isGenerateCoverageReport = ctx.Context.TryFindTarget("GenerateCoverageReport").IsSome
+
+    let collectCoverage = enableCodeCoverage || isGenerateCoverageReport
+
+    !!testsGlob
+    |> Seq.iter (fun testProject ->
+        DotNet.testMTP
+            (fun options -> {
+                options with
+                    NoBuild = true
+                    Configuration = Some dotnetConfiguration
+                    ResultsDirectory = if collectCoverage then Some testResultsDir else None
+                    CodeCoverage =
+                        if collectCoverage then
+                            Some {
+                                DotNet.MTPCodeCoverageOptions.Create () with
+                                    OutputFormat = Some DotNet.MTPCoverageFormat.Cobertura
+                            }
+                        else
+                            None
+            })
+            (DotNet.MTPTestTarget.Project testProject)
+    )
+
+let generateCoverageReport _ =
+    let coverageFiles =
+        !!(testResultsDir </> "*.cobertura.xml")
+        ++ (testResultsDir </> "*/coverage.cobertura.xml")
+
+    let sourceDirs = !!srcGlob |> Seq.map Path.getDirectory |> String.concat ";"
+
+    let independentArgs = [
+        sprintf "-reports:\"%s\"" (coverageFiles |> String.concat ";")
+        sprintf "-targetdir:\"%s\"" coverageReportDir
+        // Add source dir
+        sprintf "-sourcedirs:\"%s\"" sourceDirs
+        // Ignore test assemblies and the library that they share
+        sprintf "-assemblyfilters:\"%s\"" "-*.Tests;-*.Tests.Infrastructure"
+        // Generate HTML and Cobertura reports
+        sprintf "-reporttypes:%s" "Html;Cobertura"
+    ]
+
+    let args = independentArgs |> String.concat " "
+
+    dotnet.reportgenerator id args
+
+let showCoverageReport _ =
+    failOnCIBuild ()
+
+    coverageReportDir </> "index.html"
+    |> Command.ShellCommand
+    |> CreateProcess.fromCommand
+    |> Proc.start
+    |> ignore
+
+
+let watchTests _ =
+    !!testsGlob
+    |> Seq.map (fun proj ->
+        fun () ->
+            dotnet.watch
+                (fun opt ->
+                    opt
+                    |> DotNet.Options.withWorkingDirectory (IO.Path.GetDirectoryName proj)
+                )
+                "test"
+                ""
+            |> ignore
+    )
+    |> Seq.iter (invokeAsync >> Async.Catch >> Async.Ignore >> Async.Start)
+
+    printfn "Press Ctrl+C (or Ctrl+Break) to stop..."
+
+    let cancelEvent =
+        Console.CancelKeyPress
+        |> Async.AwaitEvent
+        |> Async.RunSynchronously
+
+    cancelEvent.Cancel <- true
+
+/// Writes the assembly information of the latest changelog entry in two places. `src/AssemblyInfo.Build.props` holds
+/// the properties and the `AssemblyMetadata` items from which the SDK generates the assembly attributes, and
+/// `src/Directory.Build.props` imports it, so a project sets only what is specific to it in its own project file.
+/// `AssemblyInfo.fs` of each F# project in `src` holds the literals of `AssemblyVersionInformation` in the root namespace
+/// of the repository, which the code can use at compile time. It has no attributes, because the SDK generates them.
+let generateAssemblyInfo _ =
+
+    let releaseChannel =
+        match latestEntry.SemVer.PreRelease with
+        | Some pr -> pr.Name
+        | _ -> "release"
+
+    // The date is optional in a changelog entry
+    let releaseDate = latestEntry.Date |> Option.map _.ToString("o")
+    let gitHash = Git.Information.getCurrentSHA1 (null)
+
+    let metadata = [
+        match releaseDate with
+        | Some date -> "ReleaseDate", date
+        | None -> ()
+        "ReleaseChannel", releaseChannel
+        "GitHash", gitHash
+    ]
+
+    let properties =
+        XElement (
+            "PropertyGroup",
+            XElement ("Product", productName),
+            XElement ("AssemblyVersion", latestEntry.AssemblyVersion),
+            XElement ("FileVersion", latestEntry.AssemblyVersion),
+            // The informational version is the version of the package, which keeps the prerelease label
+            XElement ("InformationalVersion", latestEntry.NuGetVersion),
+            // The git hash is in the metadata, so the SDK must not append the source revision to the informational version
+            XElement ("IncludeSourceRevisionInInformationalVersion", "false")
+        )
+
+    let items =
+        XElement (
+            "ItemGroup",
+            metadata
+            |> List.map (fun (key, value) ->
+                XElement ("AssemblyMetadata", XAttribute ("Include", key), XAttribute ("Value", value))
+            )
+        )
+
+    let props =
+        XDocument (XComment " Auto-Generated by FAKE; do not edit ", XElement ("Project", properties, items))
+
+    // XDocument breaks lines as the operating system does, and the other generated file has "\n" everywhere
+    let propsText = props.ToString().ReplaceLineEndings "\n"
+
+    File.writeString false assemblyInfoPropsPath $"%s{propsText}\n"
+
+    let versionInformation projectName =
+        let literals = seq {
+            "AssemblyTitle", projectName
+            "AssemblyProduct", productName
+            "AssemblyVersion", latestEntry.AssemblyVersion
+            match releaseDate with
+            | Some date -> "AssemblyMetadata_ReleaseDate", date
+            | None -> ()
+            "AssemblyFileVersion", latestEntry.AssemblyVersion
+            "AssemblyInformationalVersion", latestEntry.NuGetVersion
+            "AssemblyMetadata_ReleaseChannel", releaseChannel
+            "AssemblyMetadata_GitHash", gitHash
+        }
+
+        seq {
+            "// Auto-Generated by FAKE; do not edit"
+            // One namespace for every project: a namespace FSharp.ModelContextProtocol.Validus would break open Validus (FS0893)
+            $"namespace %s{productName}"
+            ""
+            "module internal AssemblyVersionInformation ="
+            yield!
+                literals
+                |> Seq.map (fun (name, value) -> $"    let [<Literal>] %s{name} = \"%s{value}\"")
+        }
+        |> String.concat "\n"
+
+    let writeVersionInformation (projectPath : string) =
+        // The project path is not null, so neither is the name
+        let projectName = IO.Path.GetFileNameWithoutExtension projectPath |> nonNull
+        File.writeString false (Path.getDirectory projectPath </> "AssemblyInfo.fs") $"%s{versionInformation projectName}\n"
+
+    !!(rootDirectory </> "src/**/*.fsproj")
+    |> Seq.iter writeVersionInformation
+
+let dotnetPack ctx =
+    // Get release notes with properly-linked version number
+    let releaseNotes = Changelog.mkReleaseNotes changelog latestEntry gitHubRepoUrl
+
+    let args = [ getPackageVersionProperty (isPublishToGitHub ctx); $"/p:PackageReleaseNotes=\"{releaseNotes}\"" ]
+
+    DotNet.pack
+        (fun c -> {
+            c with
+                MSBuildParams = disableBinLog c.MSBuildParams
+                Configuration = configuration (ctx.Context.AllExecutingTargets)
+                OutputPath = Some distDir
+                Common = c.Common |> DotNet.Options.withAdditionalArgs args
+        })
+        sln
+
+type PushSource =
+    | NuGet
+    | GitHub
+
+let publishTo (source : PushSource) _ =
+    allPublishChecks ()
+
+    distGlob
+    |> DotNet.nugetPush (fun o -> {
+        o with
+            Common = {
+                o.Common with
+                    WorkingDirectory = "dist"
+                    CustomParams = Some "--skip-duplicate"
+            }
+            PushParams = {
+                o.PushParams with
+                    NoSymbols = source.IsGitHub
+                    Source =
+                        match source with
+                        | NuGet -> Some "nuget.org"
+                        | GitHub -> Some "github.com"
+                    ApiKey =
+                        match source with
+                        | NuGet -> nugetToken
+                        | GitHub -> githubToken
+            }
+    })
+
+let gitRelease _ =
+    allReleaseChecks ()
+
+    let releaseNotesGitCommitFormat = latestEntry.ToString ()
+
+    Git.Staging.stageFile "" (rootDirectory </> "CHANGELOG.md")
+    |> ignore
+
+    !!(rootDirectory </> "src/**/AssemblyInfo.fs")
+    ++ (rootDirectory </> "tests/**/AssemblyInfo.fs")
+    ++ assemblyInfoPropsPath
+    |> Seq.iter (Git.Staging.stageFile "" >> ignore)
+
+    let msg = $"release: bump version to `%s{latestEntry.NuGetVersion}`\n\n%s{releaseNotesGitCommitFormat}"
+
+    Git.Commit.exec "" msg
+
+    Target.deactivateBuildFailure "RevertChangelog"
+
+    Git.Branches.push ""
+
+    let tag = Changelog.tagFromVersionNumber latestEntry.NuGetVersion
+
+    Git.Branches.tag "" tag
+    Git.Branches.pushTag "" "origin" tag
+
+let githubRelease _ =
+    allPublishChecks ()
+
+    let token =
+        match githubToken with
+        | Some s -> s
+        | _ -> failwith "please set the `GITHUB_TOKEN` environment variable to a github personal access token with repo access."
+
+    let files = !!distGlob
+    // Get release notes with properly-linked version number
+    let releaseNotes = Changelog.mkReleaseNotes changelog latestEntry gitHubRepoUrl
+
+    GitHub.createClientWithToken token
+    |> GitHub.draftNewRelease
+        gitOwner
+        gitRepoName
+        (Changelog.tagFromVersionNumber latestEntry.NuGetVersion)
+        (latestEntry.SemVer.PreRelease <> None)
+        (releaseNotes |> Seq.singleton)
+    |> GitHub.uploadFiles files
+    |> GitHub.publishDraft
+    |> Async.RunSynchronously
+
+let formatCode _ =
+    let result = dotnet.fantomas $"{rootDirectory}"
+
+    if not result.OK then
+        printfn "Errors while formatting all files: %A" result.Messages
+
+let checkFormatCode ctx =
+    let result = dotnet.fantomas $"{rootDirectory} --check"
+
+    if result.ExitCode = 0 then
+        Trace.log "No files need formatting"
+    elif result.ExitCode = 99 then
+        failwith "Some files need formatting, check output for more info"
+    else
+        Trace.logf "Errors while formatting: %A" result.Errors
+
+let cleanDocsCache _ = DocsTool.cleanDocsCache ()
+
+let buildDocs ctx =
+    let configuration = configuration (ctx.Context.AllExecutingTargets)
+    DocsTool.build (string configuration)
+
+let watchDocs ctx =
+    let configuration = configuration (ctx.Context.AllExecutingTargets)
+    DocsTool.watch (string configuration)
+
+
+let initTargets (ctx : Context.FakeExecutionContext) =
+    BuildServer.install [ GitHubActions.Installer ]
+
+    let isPublishToGitHub =
+        ctx.Arguments
+        |> Seq.pairwise
+        |> Seq.exists (fun (arg, value) ->
+            (String.Equals (arg, "-t", StringComparison.OrdinalIgnoreCase)
+             || String.Equals (arg, "--target", StringComparison.OrdinalIgnoreCase))
+            && String.Equals (value, "PublishToGitHub", StringComparison.OrdinalIgnoreCase)
+        )
+
+    /// <summary>
+    /// Defines a dependency - <paramref name="y"/> is dependent on <paramref name="x"/>. Finishes the chain.
+    /// </summary>
+    let (==>!) x y = x ==> y |> ignore
+
+    /// <summary>
+    /// Defines a soft dependency. <paramref name="x"/> must run before <paramref name="y"/>, if it is present, but
+    /// <paramref name="y"/> does not require <paramref name="x"/> to be run. Finishes the chain.
+    /// </summary>
+    let (?=>!) x y = x ?=> y |> ignore
+    //-----------------------------------------------------------------------------
+    // Hide Secrets in Logger
+    //-----------------------------------------------------------------------------
+    Option.iter (TraceSecrets.register "<GITHUB_TOKEN>") githubToken
+    Option.iter (TraceSecrets.register "<NUGET_TOKEN>") nugetToken
+    //-----------------------------------------------------------------------------
+    // Target Declaration
+    //-----------------------------------------------------------------------------
+
+    Target.create "Clean" clean
+    Target.create "DotnetRestore" dotnetRestore
+    Target.create "UpdateChangelog" updateChangelog
+    Target.createBuildFailure "RevertChangelog" revertChangelog // Do NOT put this in the dependency chain
+    Target.createFinal "DeleteChangelogBackupFile" deleteChangelogBackupFile // Do NOT put this in the dependency chain
+    Target.create "DotnetBuild" dotnetBuild
+    Target.create "DotnetTest" dotnetTest
+    Target.create "GenerateCoverageReport" generateCoverageReport
+    Target.create "ShowCoverageReport" showCoverageReport
+    Target.create "WatchTests" watchTests
+    Target.create "GenerateAssemblyInfo" generateAssemblyInfo
+    Target.create "DotnetPack" dotnetPack
+    Target.create "PublishToNuGet" (publishTo NuGet)
+    Target.create "PublishToGitHub" (publishTo GitHub)
+    Target.create "GitRelease" gitRelease
+    Target.create "GitHubRelease" githubRelease
+    Target.create "FormatCode" formatCode
+    Target.create "CheckFormatCode" checkFormatCode
+    Target.create "Release" ignore // For local
+    Target.create "Publish" ignore //For CI
+    Target.create "CleanDocsCache" cleanDocsCache
+    Target.create "BuildDocs" buildDocs
+    Target.create "WatchDocs" watchDocs
+
+    //-----------------------------------------------------------------------------
+    // Target Dependencies
+    //-----------------------------------------------------------------------------
+
+
+    // Only call Clean if DotnetPack was in the call chain
+    // Ensure Clean is called before DotnetRestore
+    "Clean" ?=>! "DotnetRestore"
+
+    "Clean" ==>! "DotnetPack"
+
+    // Only call GenerateAssemblyInfo if GitRelease was in the call chain
+    // Ensure GenerateAssemblyInfo is called after DotnetRestore and before DotnetBuild
+    "DotnetRestore" ?=>! "GenerateAssemblyInfo"
+
+    "GenerateAssemblyInfo" ?=>! "DotnetBuild"
+
+    // Ensure UpdateChangelog is called after DotnetRestore
+    "DotnetRestore" ?=>! "UpdateChangelog"
+
+    "UpdateChangelog" ?=>! "GenerateAssemblyInfo"
+
+    "CleanDocsCache" ==>! "BuildDocs"
+
+    "DotnetBuild" ?=>! "BuildDocs"
+
+    "DotnetBuild" ==>! "BuildDocs"
+
+
+    "DotnetBuild" ==>! "WatchDocs"
+
+    "DotnetTest" ==> "GenerateCoverageReport"
+    ==>! "ShowCoverageReport"
+
+    "UpdateChangelog"
+    ==> "GenerateAssemblyInfo"
+    ==> "GitRelease"
+    ==>! "Release"
+
+
+    "DotnetRestore" =?> ("CheckFormatCode", isCI.Value)
+    ==> "DotnetBuild"
+    ==> "DotnetTest"
+    ==> "DotnetPack"
+    ==> "PublishToNuGet"
+    ==> "GitHubRelease"
+    ==>! "Publish"
+
+    "DotnetRestore"
+    =?> ("CheckFormatCode", isCI.Value)
+    =?> ("GenerateAssemblyInfo", isPublishToGitHub)
+    ==> "DotnetBuild"
+    ==> "DotnetTest"
+    ==> "DotnetPack"
+    ==>! "PublishToGitHub"
+
+    "DotnetRestore" ==>! "WatchTests"
+
+//-----------------------------------------------------------------------------
+// Target Start
+//-----------------------------------------------------------------------------
+[<EntryPoint>]
+let main argv =
+
+    let ctx =
+        argv
+        |> Array.toList
+        |> Context.FakeExecutionContext.Create false "build.fsx"
+
+    Context.setExecutionContext (Context.RuntimeContext.Fake ctx)
+    initTargets ctx
+    Target.runOrDefaultWithArguments "DotnetPack"
+
+    0 // return an integer exit code

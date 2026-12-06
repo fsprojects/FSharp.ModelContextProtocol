@@ -1,0 +1,51 @@
+name: Latest dependencies
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  schedule:
+    - cron: '0 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  latest-dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup necessary dotnet SDKs
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      # The properties are the floors of Directory.Packages.props; MSBuild reads environment variables as properties
+      - name: Take the latest stable versions of the dependencies
+        shell: pwsh
+        run: |
+          $packages = [ordered]@{
+              FSharpCoreVersion            = 'fsharp.core'
+              FSharpSystemTextJsonVersion  = 'fsharp.systemtextjson'
+              IcedTasksVersion             = 'icedtasks'
+              MicrosoftExtensionsAIVersion = 'microsoft.extensions.ai.abstractions'
+              MicrosoftExtensionsVersion   = 'microsoft.extensions.dependencyinjection.abstractions'
+              ModelContextProtocolVersion  = 'modelcontextprotocol.core'
+              ValidusVersion               = 'validus'
+          }
+          foreach ($property in $packages.Keys) {
+              $versions = (Invoke-RestMethod "https://api.nuget.org/v3-flatcontainer/$($packages[$property])/index.json").versions
+              $latest = $versions | Where-Object { $_ -notmatch '-' } | Select-Object -Last 1
+              "$property=$latest" | Tee-Object -FilePath $env:GITHUB_ENV -Append
+          }
+
+      # The test projects only: build/build.fsproj keeps the floors
+      - name: Test
+        run: |
+          dotnet test --project tests/FSharp.ModelContextProtocol.Tests/FSharp.ModelContextProtocol.Tests.fsproj --configuration Release
+          dotnet test --project tests/FSharp.ModelContextProtocol.Validus.Tests/FSharp.ModelContextProtocol.Validus.Tests.fsproj --configuration Release

@@ -1,0 +1,27 @@
+<Project>
+    <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+    <PropertyGroup>
+        <IsPackable>false</IsPackable>
+        <IsTestProject>true</IsTestProject>
+    </PropertyGroup>
+
+    <PropertyGroup>
+        <!--
+          The F# compiler fails now and then with "FS0073: internal error: Undefined or unsolved type variable" while it
+          compiles a test project in Release. The error is intermittent and disappears when the compiler works
+          sequentially: 0 failures in 72 builds, where 6 of 66 builds failed without the switch.
+          The compiler marks the switch as meant for tests only (warning FS0075), so the warning is silenced.
+          Reported to the compiler: https://github.com/dotnet/fsharp/issues/20812. Remove the switch when that issue is fixed.
+        -->
+        <ParallelCompilation>false</ParallelCompilation>
+        <NoWarn>$(NoWarn);FS0075</NoWarn>
+    </PropertyGroup>
+
+    <!--
+      Every test project shares the test infrastructure (fixtures, fake server, assertion helpers); the
+      infrastructure project itself is excluded, because a project cannot reference itself.
+    -->
+    <ItemGroup Condition="'$(MSBuildProjectName)' != 'FSharp.ModelContextProtocol.Tests.Infrastructure'">
+        <ProjectReference Include="$(MSBuildThisFileDirectory)FSharp.ModelContextProtocol.Tests.Infrastructure/FSharp.ModelContextProtocol.Tests.Infrastructure.fsproj" />
+    </ItemGroup>
+</Project>

@@ -1,0 +1,49 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      fake:
+        patterns:
+          - 'Fake.*'
+      nuget-client:
+        patterns:
+          - 'NuGet.*'
+          - 'System.Security.Cryptography.Pkcs'
+      tests:
+        patterns:
+          - 'MSTest*'
+          - 'Hedgehog*'
+          - 'Foq'
+          - 'Unquote'
+    ignore:
+      # Floors of the published packages (Directory.Packages.props): raised by hand
+      - dependency-name: 'FSharp.Core'
+      - dependency-name: 'FSharp.SystemTextJson'
+      - dependency-name: 'IcedTasks'
+      - dependency-name: 'Microsoft.Extensions.*'
+      - dependency-name: 'ModelContextProtocol*'
+      - dependency-name: 'Validus'
+      # 9.0.0 and later are under the OSMF EULA
+      - dependency-name: 'JsonSchema.Net'
+        update-types:
+          - 'version-update:semver-major'
+      # The .NET 11 wave is not adopted
+      - dependency-name: 'Microsoft.SourceLink.GitHub'
+        update-types:
+          - 'version-update:semver-major'
+      - dependency-name: 'System.*'
+        update-types:
+          - 'version-update:semver-major'
+      # Tools of .config/dotnet-tools.json: raised by hand
+      - dependency-name: 'fantomas'
+      - dependency-name: 'fslangmcp'
+      - dependency-name: 'dotnet-reportgenerator-globaltool'
+      - dependency-name: 'fsdocs-tool'

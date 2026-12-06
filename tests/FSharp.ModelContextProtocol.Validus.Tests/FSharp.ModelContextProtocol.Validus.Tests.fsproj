@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>$(AssemblyBaseName).Validus.Tests</AssemblyName>
+    <!-- A namespace FSharp.ModelContextProtocol.Validus.Tests would break `open Validus` (FS0893), so the files use the namespace of the other test project -->
+    <RootNamespace>FSharp.ModelContextProtocol.Tests</RootNamespace>
+
+    <OutputType>Exe</OutputType>
+    <EnableMSTestRunner>true</EnableMSTestRunner>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Content Include="testconfig.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\FSharp.ModelContextProtocol.Tests\TestCategoriesTests.fs" Link="TestCategoriesTests.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Hedgehog" />
+    <PackageReference Include="Hedgehog.MSTest" />
+    <PackageReference Include="MSTest" />
+    <PackageReference Include="Unquote" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\FSharp.ModelContextProtocol.Core\FSharp.ModelContextProtocol.Core.fsproj" />
+    <ProjectReference Include="..\..\src\FSharp.ModelContextProtocol.Validus\FSharp.ModelContextProtocol.Validus.fsproj" />
+  </ItemGroup>
+
+</Project>
