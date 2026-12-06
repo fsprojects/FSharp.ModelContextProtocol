@@ -12,6 +12,8 @@ jobs:
     # Sets permissions of the GITHUB_TOKEN to allow release creating
     permissions:
       contents: write
+      # The OIDC token that NuGet/login exchanges on nuget.org for a short-lived API key
+      id-token: write
     environment:
       name: nuget
     runs-on: ubuntu-latest
@@ -24,9 +26,20 @@ jobs:
           dotnet-version: |
             10.x
 
+      # The API key is valid for one hour and the Publish target restores, builds and tests before it pushes,
+      # so the login stays right before it. The trusted publishing policy on nuget.org is bound to the file name
+      # of this workflow and to the environment above.
+      - name: NuGet login (trusted publishing)
+        id: nuget-login
+        uses: NuGet/login@v1
+        with:
+          # The nuget.org user name (profile name, not the e-mail address) of the account that created the policy
+          user: ${{ secrets.NUGET_USER }}
+
       - name: Publish to NuGet
         env:
-          NUGET_TOKEN: ${{ secrets.NUGET_TOKEN }}
+          # build/build.fs reads the API key from NUGET_TOKEN
+          NUGET_TOKEN: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           FAKE_DETAILED_ERRORS: true
           ENABLE_COVERAGE: false

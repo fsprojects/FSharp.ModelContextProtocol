@@ -79,7 +79,7 @@ or
 - `UpdateChangelog` - Moves the "Unreleased" section of `CHANGELOG.md` to the version that you pass to `Release`.
 - `GenerateAssemblyInfo` - Writes the version, the release date, the release channel and the git hash of the latest changelog entry into `src/AssemblyInfo.Build.props`, which `src/Directory.Build.props` imports, so that the SDK generates the assembly attributes of the libraries from it. Run it alone as `./build.sh GenerateAssemblyInfo --single-target`; without `--single-target` FAKE first runs `UpdateChangelog`.
 - `DotnetPack` - Runs [dotnet pack](https://docs.microsoft.com/en-us/dotnet/core/tools/dotnet-pack). This includes running [Source Link](https://github.com/dotnet/sourcelink).
-- `PublishToNuGet` - Publishes the NuGet packages generated in `DotnetPack` to NuGet via [dotnet nuget push](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-nuget-push). Runs only from `Github Actions`.
+- `PublishToNuGet` - Publishes the NuGet packages generated in `DotnetPack` to NuGet via [dotnet nuget push](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-nuget-push). It reads the API key from the environment variable `NUGET_TOKEN`, which the workflow takes from its NuGet login step. Runs only from `Github Actions`.
 - `PublishToGitHub` - Publishes the NuGet packages of every build of `main` to GitHub Packages with the version `x.y.z-ci-<run id>`. Runs only from `Github Actions`.
 - `GitRelease` - Creates a commit message with the [Release Notes](https://fake.build/apidocs/v5/fake-core-releasenotes.html) and a git tag via the version in the `Release Notes`.
 - `GitHubRelease` - Publishes a [GitHub Release](https://help.github.com/en/articles/creating-releases) with the Release Notes and any NuGet packages. Runs only from `Github Actions`.
@@ -93,8 +93,14 @@ or
 ### Releasing
 
 - Create an [Environment](https://docs.github.com/en/actions/deployment/targeting-different-environments/using-environments-for-deployment#creating-an-environment) on the repository named `nuget`.
-- [Create a NuGet API key](https://learn.microsoft.com/en-us/nuget/nuget-org/publish-a-package#create-an-api-key) that is scoped to `FSharp.ModelContextProtocol*`.
-- Add it as `NUGET_TOKEN` to the [Environment Secrets](https://docs.github.com/en/actions/deployment/targeting-different-environments/using-environments-for-deployment#environment-secrets) of that environment.
+- Add a [Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing) policy on nuget.org, so that the repository stores no long-lived API key: [`publish-release.yml`](https://github.com/fsprojects/FSharp.ModelContextProtocol/blob/main/.github/workflows/publish-release.yml) exchanges its OIDC token for an API key that is valid for one hour. The fields of the policy:
+  - Policy owner: the nuget.org account or organization that owns the packages. The account that creates the policy must stay an active member of the organization.
+  - Repository Owner: `fsprojects`, Repository: `FSharp.ModelContextProtocol`.
+  - Workflow File: `publish-release.yml`, the file name only. Renaming the workflow means updating the policy.
+  - Environment: `nuget`.
+  - Scopes: allow pushing new packages and new package versions, with the glob pattern `FSharp.ModelContextProtocol*`.
+- Add the nuget.org user name of the account that creates the policy (the profile name, not the e-mail address) as `NUGET_USER` to the [Environment Secrets](https://docs.github.com/en/actions/deployment/targeting-different-environments/using-environments-for-deployment#environment-secrets) of that environment.
+- Optionally restrict the deployment branches and tags of the environment to the tag pattern `releases/*`. The policy cannot restrict the ref, the environment can.
 - Write the release notes under the "Unreleased" section of `CHANGELOG.md`, in [KeepAChangelog](https://keepachangelog.com/en/1.1.0/) format.
 - On a clean `main` run `./build.sh Release 0.1.0` (`.\build.cmd Release 0.1.0` on Windows). It moves the "Unreleased" notes to the version, regenerates the assembly information, commits, pushes `main` and pushes the tag `releases/0.1.0`. The tag starts the workflow that publishes the packages.
 
@@ -115,7 +121,8 @@ When the repository moves to the `fsprojects` organization, change these places:
 - [ ] `gitOwner` in `build/build.fs`: the documentation URL, the release links and the logo URL follow it.
 - [ ] The badges and links of this file and of `docsSrc/index.md`.
 - [ ] `Authors` in `Directory.Build.props`.
-- [ ] The environment `nuget`, its secret `NUGET_TOKEN`, the rulesets and the Pages setting of the new repository.
+- [ ] The environment `nuget`, its secret `NUGET_USER`, the rulesets and the Pages setting of the new repository.
+- [ ] The Trusted Publishing policy on nuget.org: it is bound to the owner and the repository, so create it for the new location.
 
 # Maintainer(s)
 
